@@ -15,52 +15,90 @@
 | `tools/office2_map_conference_table.py` | 会议桌关联、体素融合、AABB、地图及反投影视觉验证 |
 | `tools/office2_map_furniture.py` | 椅子、转角沙发跨帧关联、已复核的组件合并、室内家具地图 |
 | `tools/pack_office2_handoff.py` | 校验地图与物品的坐标、框范围和颜色后生成交接 ZIP |
+| `tools/prepare_assets.py`、`configs/assets.json` | 下载或离线导入并校验模型权重，准备 Replica 数据 |
+| `tools/run_rgbd_objects.py`、`tools/map_objects_generic.py` | 根据其他 RGB-D 场景自动分割、反投影、跨帧关联及地图输出 |
+| `scripts/setup_env.sh`、`scripts/run_demo.sh` | 新电脑环境安装与一键示例 |
 | `configs/` | Replica 室内相机与 OVO 场景配置 |
 
 上游 OVO 的代码、许可及论文来源见 [tberriel/OVO](https://github.com/tberriel/OVO)。本仓库通过子模块获取对应版本，不复制第三方权重。YOLO 权重与 Ultralytics 依赖按各自许可使用。
 
-## 1. 克隆与环境
+## 快速开始（Ubuntu 或 Windows WSL2）
+
+面向新同事的入口。推荐 Python 3.11、Git、curl 和 NVIDIA CUDA 可用的 GPU。本机验证使用 RTX 4080 SUPER 16 GB 显存；OVO 20 帧测试峰值显存约 10.8 GiB，建议 16 GB 显存。首次在线安装需下载约 8 GB 模型、12.4 GB Replica 原始压缩包（选取场景解压）、Python 环境和依赖，建议预留约 40 GB 以上磁盘空间。
 
 ```bash
 git clone --recurse-submodules https://github.com/longlong88ai/OVO-.git
 cd OVO-
-# 如果已普通克隆
-git submodule update --init --recursive
+bash scripts/setup_env.sh --profile all
+.venv_ovo/bin/python tools/prepare_assets.py --profile all --download-replica --scenes office2
+bash scripts/run_demo.sh --scene office2 --mode all
 ```
 
-本次实验环境为 Ubuntu、Python 3.11、PyTorch 2.5.1 / torchvision 0.20.1、RTX 4080 SUPER。先按本机的 NVIDIA 驱动选择 PyTorch CUDA wheel，示例使用 CUDA 12.1。OVO 与 YOLO 环境可隔离，避免影响原有环境。
+默认示例先执行 OVO 的 20 帧流程，然后做 RGB-D 物品识别、多帧融合和候选房间地图。生成结果位于 pointcloud_results/demo_<scene>_<time>/，完整帧序列 OVO 可加 `--full-ovo`。如需要等价于已人工复核的 office2 七件家具地图，按照第 4 节的固定流程运行。
+
+在同一个安装好的电脑上测试其他房间：
 
 ```bash
-python3.11 -m venv .venv_ovo
-source .venv_ovo/bin/activate
-python -m pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu121
-python -m pip install -r requirements-ovo.txt
-python -m pip install -e external/OVO/thirdParty/segment-anything-2 --no-build-isolation
-python -m pip install -e external/OVO/thirdParty/perception_models --no-deps
-python -c 'import torch; print(torch.cuda.is_available())'
+.venv_ovo/bin/python tools/prepare_assets.py --profile data --download-replica --scenes room0
+bash scripts/run_demo.sh --scene room0 --mode all
+# 只测物品识别和3D定位（无需运行 OVO）
+bash scripts/run_demo.sh --scene room0 --mode rgbd --stride 50
 ```
 
-安装 OVO 时如遇 SAM2 CUDA 扩展问题，以该子模块的安装文档为准。Gaussian-SLAM/ORB-SLAM 的额外依赖未在本次结果中使用。实验选用 OVO 的 vanilla 建图路径和 Replica 提供的相机位姿。
+本次在新整理的工程目录中实际运行 room0 的 20 帧 OVO 建图、40 帧 YOLO 分割及三维物品融合，并确认得到 6 个自动候选（4 把椅子、2 张沙发）。自动结果仍需人工检查。
 
-YOLO 独立环境示例：
+## 1. 环境安装
+
+`scripts/setup_env.sh` 自动建立两个独立 Python 3.11 环境。OVO 和 YOLO 使用 PyTorch 2.5.1、torchvision 0.20.1 的 CUDA 12.1 wheel；依赖版本详见 requirements 文件。OVO 在本次实验中使用 vanilla 路径，从 Replica 读取位姿。SAM2 和 Perception Encoder 按 Git 子模块固定版本使用源码，运行脚本自动设置 PYTHONPATH；SigLIP 推理无需安装 Perception Encoder 的全量评测/训练额外依赖。
+
+若 Python 3.11 不在 PATH，可以指定解释器：
 
 ```bash
-python3.11 -m venv .venv_yolo
-source .venv_yolo/bin/activate
-python -m pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu121
-python -m pip install -r requirements-office2.txt
-mkdir -p models
-curl -fL https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n-seg.pt -o models/yolo11n-seg.pt
+bash scripts/setup_env.sh --profile all --python /path/to/python3.11
 ```
 
-## 2. 数据与权重准备
+仅运行 RGB-D/YOLO 工作时可建立轻量环境（YOLO 有 CPU 回退，OVO 建图仍需满足 GPU 条件）：
 
-- 将 Replica 数据集下载并解压至 `external/OVO/data/input/Datasets/Replica/`（包含 office2/results、office2/traj.txt、office2_mesh.ply 等）。Replica 获取和许可请参考 [OVO 数据说明](https://github.com/tberriel/OVO/tree/e0d16f7a459ea5451540c50ac264b00aca3aeb85/data/input)。
-- 在 Replica 目录中将 `semantic_gt` 链接到 OVO 自带的 `../../replica_semantic_gt`（使用绝对路径或正确相对路径）。该标签仅用于官方评估。
-- 将 SAM2.1 Hiera Large 权重放入 `external/OVO/data/input/sam_ckpts/sam2.1_hiera_large.pt`，将特征融合权重 `model.pt` 放入 `external/OVO/data/input/weights_predictor/base/`。后者的 hparams.yaml 由上游仓库提供。
-- SigLIP-384 权重在首次运行时通过上游模型接口下载。对应权重位置与下载链接见上游数据说明。
+```bash
+bash scripts/setup_env.sh --profile yolo
+.venv_yolo/bin/python tools/prepare_assets.py --profile yolo --download-replica --scenes office2
+bash scripts/run_demo.sh --scene office2 --mode rgbd
+```
 
-期望目录结构：
+如只运行 YOLO 且没有 NVIDIA GPU，可给 setup_env.sh 指定 `--torch-index https://download.pytorch.org/whl/cpu`。已有 CUDA 环境也可以通过 OVO_PYTHON、YOLO_PYTHON 环境变量指定自己的 Python 解释器路径。
+
+## 2. 权重、数据自动下载与离线导入
+
+[configs/assets.json](configs/assets.json) 固定了实际测试过的模型下载地址、版本和 SHA-256 校验值：
+
+| 权重 | 大小（约） | 来源 |
+|---|---:|---|
+| YOLO11n-seg v8.3.0 | 6.2 MB | Ultralytics 官方 release |
+| SAM2.1 Hiera Large | 898 MB | Meta 官方下载 |
+| OVO 特征融合 model.pt | 3.60 GB | OVO 官方 Google Drive |
+| SigLIP-384 + tokenizer | 3.51 GB | Hugging Face 固定 revision |
+
+`prepare_assets.py` 会检查已有模型、从官方来源下载缺失文件并验证 SHA-256。SigLIP 使用项目内的固定版本缓存，后续 OVO 自动离线读取该缓存。GitHub 普通 Git 不能直接存储这些大模型（[文件大小限制](https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-large-files-on-github)），且各权重遵循上游分发条件，因此仅提交下载及校验代码。原始实测数据、模型文件与运行输出不进入 Git 历史。
+
+已有 Replica 数据时可替代下载：
+
+```bash
+.venv_ovo/bin/python tools/prepare_assets.py --profile all --replica-dir /path/to/Replica --scenes office2 room0
+# 或从已有压缩包提取选定场景
+.venv_ovo/bin/python tools/prepare_assets.py --profile all --replica-zip /path/to/Replica.zip --scenes office2 room0
+```
+
+若某台电脑访问 Google Drive/Hugging Face 较困难，可在有完整权重的电脑上导出便携目录，再复制到同事电脑：
+
+```bash
+.venv_ovo/bin/python tools/prepare_assets.py --profile all --verify-only --export-assets /path/to/ovo_weights
+# 在接收端导入该目录，按 SHA-256 核对
+.venv_ovo/bin/python tools/prepare_assets.py --profile all --asset-dir /path/to/ovo_weights --replica-dir /path/to/Replica
+```
+
+也可以把未完成的某个模型从官方地址下载至同一个目录，文件名为 yolo11n-seg.pt、sam2.1_hiera_large.pt、model.pt，SigLIP 采用 siglip/ 下的对应文件。Google Drive 下载限额或网络受限时，请从 OVO 官方数据说明中的链接取得 model.pt，再通过 --asset-dir 导入。原始数据的获取、许可及权重链接见 [OVO 数据说明](https://github.com/tberriel/OVO/tree/e0d16f7a459ea5451540c50ac264b00aca3aeb85/data/input)。
+
+数据准备脚本会核对 RGB 与深度帧号、traj.txt 的 4×4 位姿行、参考网格与官方标签。期望目录结构如下。
 
 ```text
 OVO-/
@@ -74,9 +112,16 @@ OVO-/
     sam_ckpts/sam2.1_hiera_large.pt
     weights_predictor/base/{model.pt,hparams.yaml}
   models/yolo11n-seg.pt
+  .cache/huggingface/   # 已校验 SigLIP 缓存
   configs/
   tools/
-  pointcloud_results/  # 本地生成，Git 忽略
+  pointcloud_results/   # 本地生成，Git 忽略
+```
+
+验证权重和指定场景：
+
+```bash
+.venv_ovo/bin/python tools/prepare_assets.py --profile all --verify-only --prepare-replica --scenes office2
 ```
 
 ## 3. OVO 语义建图和文字查询
@@ -155,3 +200,16 @@ python tools/pack_office2_handoff.py \
 最终地图 `room_furniture_map.ply` 可用 CloudCompare 打开，`objects.json` 中记录物品名称、中心 XYZ、AABB 范围和来源帧。坐标为 Replica office2 世界坐标，单位米。包围盒描述已观测表面；转角沙发的 AABB 会覆盖内侧空区。静态实验尚未满足机器狗真实环境的安全避障验证。
 
 仓库仅提交代码、配置和复现说明；原始机器狗数据、Replica 原始图像、运行产物、环境缓存和模型权重保留在本地。
+
+## 5. 自己的 RGB-D 数据或其他室内场景
+
+除固定的 office2 实验外，通用入口可以处理具有已标定、同步 RGB-D 图像和位姿的其他数据，不使用 office2 的固定参照帧。输入场景需要遵循 Replica 文件命名约定，并提供相机内参、深度原值比例及每帧 camera-to-world 位姿。可由 Go2W bag 转换工具准备初始目录，真实数据必须使用实际标定和尺度。
+
+```bash
+source .venv_yolo/bin/activate
+python tools/run_rgbd_objects.py   --scene-dir /path/to/scene   --camera-config /path/to/camera.yaml   --mesh /path/to/room_mesh.ply   --stride 25   --coordinate-system "scene world"   --output pointcloud_results/custom_scene
+```
+
+`--mesh` 是可选的同一世界坐标系背景 PLY；未提供时仍会导出独立物品与包围盒。camera.yaml 参考 configs/office2_camera.yaml，其中 H、W、fx、fy、cx、cy、depth_scale 必须为当前数据实际值。
+
+自动关联用 2.5 cm 采样、4.5 cm 近邻距离，要求同类观测至少两帧并按 2 cm 体素融合。对重复的同类局部组件，如果较小组件至少 90% 的点与较大组件距离在 5 cm 内，则合并其来源观测重新融合。输出 objects.json、objects.csv、独立 PLY、彩色房间地图及预览。未形成充分多帧证据的观测记录为 unresolved_groups，不应被当成自由空间。物品数量与类别仍是待复核的模型候选；遮挡、漏检及相邻家具误合并需要检查。

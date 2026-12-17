@@ -14,6 +14,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from plyfile import PlyData, PlyElement
 import yaml
+from prepare_assets import configure_hf_environment
 
 ROOT = Path(__file__).resolve().parents[1]
 OVO = ROOT / "external/OVO"
@@ -69,6 +70,7 @@ def export_mesh(mesh_path, labels_path, output, classes):
 
 
 def export_checkpoint(args, output):
+    configure_hf_environment(os.environ)
     import torch
     # OVO uses configuration-relative paths and upstream models, so use its root.
     ovo_root = args.ovo_root.resolve()
@@ -94,6 +96,7 @@ def export_checkpoint(args, output):
     write_ply(output/"map_colored.ply",xyz,rgb,"object_id",ids)
     preview(output/"map_preview.png",xyz,rgb,"OVO reconstructed point map")
     if args.queries:
+        del checkpoint, params
         from run_eval import load_representation
         representation,_=load_representation(args.scene_dir,eval=True)
         object_ids=np.array(list(representation.objects.keys()),dtype=np.int32)

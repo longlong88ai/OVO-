@@ -6,6 +6,7 @@ import subprocess
 import sys
 
 import yaml
+from prepare_assets import configure_hf_environment
 
 ROOT = Path(__file__).resolve().parents[1]
 OVO = ROOT / "external/OVO"
@@ -46,7 +47,7 @@ def main():
                "--experiment_name",args.experiment,"--scenes",args.scene]
     command += [flag for flag, enabled in (
         ("--run",args.run),("--segment",args.segment),("--eval",args.eval)) if enabled]
-    env = os.environ.copy()
+    env = configure_hf_environment(os.environ.copy())
     env["DISABLE_WANDB"] = "true"
     paths = [OVO, OVO/"thirdParty/segment-anything-2", OVO/"thirdParty/perception_models"]
     env["PYTHONPATH"] = os.pathsep.join([*(str(p) for p in paths),env.get("PYTHONPATH","")])

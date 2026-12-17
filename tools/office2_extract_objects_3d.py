@@ -39,7 +39,7 @@ def largest_surface(depth, valid, depth_jump):
     return rows[largest], columns[largest]
 
 
-def save_ply(path, points, rgb):
+def save_ply(path, points, rgb, coordinate_system="Replica office2 world"):
     vertices = np.empty(len(points), dtype=[
         ("x", "<f4"), ("y", "<f4"), ("z", "<f4"),
         ("red", "u1"), ("green", "u1"), ("blue", "u1"),
@@ -50,7 +50,7 @@ def save_ply(path, points, rgb):
         vertices[key] = rgb[:, index]
     header = (
         "ply\nformat binary_little_endian 1.0\n"
-        "comment Replica office2 world coordinates in meters\n"
+        f"comment {coordinate_system.encode('ascii', errors='replace').decode('ascii')} coordinates in meters\n"
         f"element vertex {len(vertices)}\n"
         "property float x\nproperty float y\nproperty float z\n"
         "property uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n"
@@ -60,7 +60,7 @@ def save_ply(path, points, rgb):
         vertices.tofile(stream)
 
 
-def save_preview(path, samples):
+def save_preview(path, samples, coordinate_system="Replica office2 world"):
     figure = plt.figure(figsize=(4.2 * len(samples), 6.2), layout="constrained")
     for index, (description, rgb_image, rows, columns, points, colors) in enumerate(samples):
         image = np.uint8(rgb_image * 0.38)
@@ -85,7 +85,7 @@ def save_preview(path, samples):
         ax.set_box_aspect((1, 1, 1))
         ax.view_init(elev=23, azim=-59)
         ax.set_axis_off()
-    figure.suptitle("Replica office2 | retained RGB pixels and reconstructed 3D points")
+    figure.suptitle(f"{coordinate_system} | retained RGB pixels and reconstructed 3D points")
     figure.savefig(path, dpi=150)
     plt.close(figure)
 
@@ -95,6 +95,7 @@ def main():
     parser.add_argument("--instances", type=Path, default=DEFAULT_2D / "instances.json")
     parser.add_argument("--camera-config", type=Path, default=DEFAULT_CAMERA)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--coordinate-system", default="Replica office2 world", help="Name of the world coordinate system for this RGB-D sequence")
     parser.add_argument("--depth-jump", type=float, default=0.06, help="Maximum adjacent depth difference in meters")
     parser.add_argument("--min-points", type=int, default=100)
     args = parser.parse_args()
@@ -109,6 +110,7 @@ def main():
         (args.output / category.replace(" ", "_")).mkdir()
 
     results, skipped, samples = [], [], []
+    representative = {}
     maximum_reprojection_error = 0.0
     for frame in frames:
         furniture = [instance for instance in frame["instances"] if instance["class"] in FURNITURE]
@@ -158,15 +160,22 @@ def main():
                 np.max(np.hypot(reproj_u - columns, reproj_v - rows))))
             colors = rgb[rows, columns]
             relative_path = Path(category) / f"frame{frame_id:06d}_{index:03d}.ply"
-            save_ply(args.output / relative_path, world, colors)
+            save_ply(args.output / relative_path, world, colors, args.coordinate_system)
             results.append(dict(observation, ply=str(relative_path), points=len(rows)))
-            if (frame_id, index) in EXAMPLES:
-                samples.append((f"{category.replace('_', ' ')} | frame {frame_id:06d} | {len(rows):,} pts",
-                                rgb, rows, columns, world, colors))
+            example = (f"{category.replace('_', ' ')} | frame {frame_id:06d} | {len(rows):,} pts",
+                       rgb, rows, columns, world, colors)
+            if args.coordinate_system == "Replica office2 world" and (frame_id, index) in EXAMPLES:
+                samples.append(example)
+            elif args.coordinate_system != "Replica office2 world":
+                previous = representative.get(category)
+                if previous is None or instance["confidence"] > previous[0]:
+                    representative[category] = (instance["confidence"], example)
+    if representative:
+        samples = [representative[key][1] for key in sorted(representative)]
     if samples:
-        save_preview(args.output / "preview.png", samples)
+        save_preview(args.output / "preview.png", samples, args.coordinate_system)
     summary = {
-        "coordinate_system": "Replica office2 world, meters",
+        "coordinate_system": f"{args.coordinate_system}, meters",
         "pose_source": str(poses_path), "camera": camera,
         "filter": {"max_adjacent_depth_jump_m": args.depth_jump, "min_points": args.min_points,
                    "component": "largest four-connected continuous-depth surface"},
