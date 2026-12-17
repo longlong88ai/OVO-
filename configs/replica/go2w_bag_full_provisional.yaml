@@ -1,0 +1,15 @@
+# Provisional full-recording test. Camera extrinsic and depth scale are unverified.
+data:
+  frame_limit: -1
+  resize_ratio: 0.5
+cam:
+  H: 720
+  W: 1280
+  fx: 612.7465209960938
+  fy: 613.0200805664062
+  cx: 638.8662719726562
+  cy: 362.10009765625
+  depth_scale: 1000.0
+mapping:
+  downscale_res: 4
+  map_every: 10

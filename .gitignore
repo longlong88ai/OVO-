@@ -1,0 +1,21 @@
+# Python and local runtime
+__pycache__/
+*.py[cod]
+.venv*/
+.env
+.env.*
+# Downloaded checkpoints, datasets, and generated outputs
+/models/
+/pointcloud_results/
+/datasets/
+/data/
+*.pt
+*.pth
+*.ckpt
+*.pcd
+*.ply
+*.db3
+*.mcap
+*.bag
+*.log
+*.zip

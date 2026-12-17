@@ -1,0 +1,6 @@
+data:
+  frame_limit: -1
+  resize_ratio: 0.5
+mapping:
+  downscale_res: 4
+  map_every: 10

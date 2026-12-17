@@ -1,0 +1,3 @@
+[submodule "ovo"]
+	path = external/OVO
+	url = https://github.com/tberriel/OVO.git
